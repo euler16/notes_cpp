@@ -9,3 +9,4 @@ Notes from CppCon Back to Basics talks and basic C++ topics.
 ## Notes
 
 - [Lvalue and rvalue](lvalue_rvalue.md) - [Value categories - cppreference.com](https://cppreference.com/cpp/language/value_category); [Reference declaration - cppreference.net](http://cppreference.net/cpp/language/reference.html)
+- [Move semantics](move_semantics.md) - [Move Semantics in C++ - The Cherno](https://www.youtube.com/watch?v=ehMg6zvXuMY)
