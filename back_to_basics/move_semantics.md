@@ -702,6 +702,102 @@ For `int`, pointers, and other built-in types, moving is just copying the value.
 
 Move semantics matter for resource-owning class types: strings, containers, `unique_ptr`, file handles, and similar RAII types.
 
+## `std::move`: what happens to an rvalue inside a function
+
+A function taking an rvalue-reference parameter receives an rvalue:
+
+```cpp
+void take(my_string&& s);
+
+take(my_string("hello"));   // argument is an rvalue
+```
+
+Inside the function, however, the parameter has a name, and using that name is an lvalue expression:
+
+```cpp
+void take(my_string&& s)
+{
+    my_string a = s;             // copy constructor: s is an lvalue here
+    my_string b = std::move(s);  // move constructor: cast back to rvalue
+}
+```
+
+The parameter type `my_string&&` controlled what could be passed in: only an rvalue, meaning a temporary or an explicitly surrendered object. It does not make every later use of `s` an rvalue. Value category is a property of the expression, and a name is an lvalue expression.
+
+This is deliberate. Inside the function, `s` may be used several times. The compiler cannot know which use is the last one, so it cannot decide on its own when hollowing out the object becomes safe. The programmer marks that point explicitly with `std::move`.
+
+Same pattern in a constructor:
+
+```cpp
+class Entity {
+    my_string m_Name;
+public:
+    Entity(my_string&& name)
+        : m_Name(name)              // copies: name is an lvalue
+    {
+    }
+
+    Entity(my_string&& name)
+        : m_Name(std::move(name))   // moves
+    {
+    }
+};
+```
+
+### What `std::move` does
+
+`std::move` does not move anything. It is a cast to an rvalue reference:
+
+```cpp
+template <typename T>
+constexpr std::remove_reference_t<T>&& move(T&& t) noexcept
+{
+    return static_cast<std::remove_reference_t<T>&&>(t);
+}
+```
+
+No bytes are copied, no buffer is transferred, nothing is hollowed out. The move constructor or move assignment selected afterwards does that work. `std::move` only gives permission: "the contents of this object are no longer needed and may be taken."
+
+`remove_reference_t` is needed because `T` deduces differently for lvalue and rvalue arguments:
+
+```cpp
+my_string s;
+std::move(s);              // T deduces to my_string&
+std::move(my_string());    // T deduces to my_string
+```
+
+If the return type were simply `T&&`, the first case would give `my_string& &&`, which collapses to `my_string&` — an lvalue reference. Stripping the reference first, then adding `&&`, gives `my_string&&` in both cases.
+
+`const` is preserved, because `remove_reference` removes only the reference:
+
+```cpp
+const my_string cs;
+std::move(cs);   // returns const my_string&&
+```
+
+`const my_string&&` cannot bind to the move constructor's `my_string&&` parameter, since that would drop `const`. Overload resolution falls back to the copy constructor's `const my_string&`. Moving from a `const` object therefore usually copies.
+
+### When to write it
+
+Write `std::move` at the last use of an object, when handing its contents or ownership to something else:
+
+```cpp
+queue.push(std::move(payload));   // payload validated, now surrendered
+```
+
+Do not write it where the expression is already an rvalue, and do not write it on a return of a local variable:
+
+```cpp
+my_string make()
+{
+    my_string result = /* ... */;
+    return result;            // elision, or move as fallback
+    // return std::move(result);   // can prevent elision
+}
+```
+
+If the type has no move operations, `std::move` falls back to copying: the rvalue binds to `const T&` and the copy constructor runs.
+
 ## `swap`: named objects do not move by themselves
 
 Motivating example: swapping two expensive objects.
