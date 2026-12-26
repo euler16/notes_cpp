@@ -126,6 +126,14 @@ String(String&& other) noexcept
 - `delete[] nullptr` is harmless.
 - If `other.m_Data` were not nulled, the temporary's destructor would delete the buffer now owned by `m_Name`.
 
+Copy constructor is like a deep copy. Move constructor is like a shallow copy, plus hollowing out the source.
+
+- Deep copy: allocate a new buffer and copy the characters. Both objects own separate buffers.
+- Shallow copy: copy only the pointer. Both objects would point to the same buffer.
+- Move: copy the pointer, then set the source pointer to `nullptr`. Only the destination owns the buffer.
+
+Without hollowing out the source, a shallow copy would cause both destructors to delete the same buffer.
+
 ## Step 4: `Entity(String&&)` still copies
 
 Add an rvalue-reference constructor to `Entity`:
