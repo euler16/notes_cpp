@@ -866,6 +866,36 @@ String make_string() {
 
 The compiler first tries copy elision. If elision does not happen, `temp` is treated as movable because this is its last use.
 
+### NRVO: neither a copy nor a move
+
+"Implicitly movable" does not tell the whole story. For a named local, the compiler may apply **named return value optimisation (NRVO)** and arrange the return so that it involves neither a copy nor a move.
+
+Suppose the caller writes:
+
+```cpp
+my_string s = g(3);
+```
+
+The ordinary picture has separate objects:
+
+```text
+temp inside g  ->  return value  ->  s in the caller
+```
+
+That picture suggests `temp` must be copied or moved into the return value, perhaps followed by another move into `s`.
+
+NRVO removes the intermediate objects. The caller can secretly pass `g` the address of the storage reserved for `s`. When `g` creates `temp`, it constructs `temp` directly in that storage:
+
+```text
+storage for s
++------------------------------+
+| temp, while g is running     |
+| s, after g returns           |
++------------------------------+
+```
+
+It is the same object in the same place throughout. Inside `g`, the name for it is `temp`; after `g` returns, the caller calls it `s`. At `return temp;`, there is therefore nothing to copy and nothing to move: the object is already where the caller wants the result.
+
 Writing this is worse:
 
 ```cpp
