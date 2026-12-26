@@ -351,99 +351,7 @@ Do not write `return std::move(local);` for a local variable. Returning the loca
 
 Source for the following sections: [Back to Basics: Move Semantics - Ben Saks - CppCon 2025](https://www.youtube.com/watch?v=szU5b972F7E); [Back_To_Basics_Move_Semantics.pdf](https://github.com/CppCon/CppCon2025/blob/main/Presentations/Back_To_Basics_Move_Semantics.pdf)
 
-## Classification: non-destructive copy vs destructive copy
-
-- Copy constructor / copy assignment: **non-destructive copy**. Source keeps its value.
-- Move constructor / move assignment: **destructive copy**. Destination takes the resource; source is left hollowed out or otherwise changed.
-
-This is the same point as deep copy vs shallow copy plus hollowing out, stated in terms of what happens to the source.
-
-## Why not implement stealing with `String&`?
-
-A stealing constructor could be written with a non-const lvalue reference:
-
-```cpp
-String(String& other)
-    : m_Size(other.m_Size), m_Data(other.m_Data) {
-    other.m_Size = 0;
-    other.m_Data = nullptr;
-}
-```
-
-Problem: an ordinary-looking copy would empty the named source.
-
-```cpp
-String s1("867-5309");
-String s2(s1);   // s1 is now empty
-```
-
-That surprise is what rvalue references avoid. Overload resolution moves only from a temporary or an explicitly surrendered object; a named object is copied unless `std::move` says otherwise.
-
-## `swap`: named objects do not move by themselves
-
-Motivating example: swapping two expensive objects.
-
-Copy version:
-
-```cpp
-template <typename T>
-void swap(T& x, T& y) {
-    T temp(x);   // copy construct
-    x = y;       // copy assign
-    y = temp;    // copy assign
-}
-```
-
-Even if `T` has move operations, this still copies. `x`, `y`, and `temp` have names, so the expressions are lvalues. The compiler cannot assume their contents may be taken.
-
-Move version:
-
-```cpp
-template <typename T>
-void swap(T& x, T& y) {
-    T temp(std::move(x));
-    x = std::move(y);
-    y = std::move(temp);
-}
-```
-
-Each `std::move` is safe here because the source is overwritten immediately afterwards, or, for `temp`, not needed after the last line.
-
-If `T` has no move operations, `std::move` does not create them. Overload resolution falls back to copying where copying is available.
-
-## Move assignment
-
-Move construction creates a new object. Move assignment overwrites an existing object, so the destination's old resource must be released first.
-
-```cpp
-String& operator=(String&& other) noexcept {
-    if (this != &other) {
-        delete[] m_Data;
-        m_Size = other.m_Size;
-        m_Data = other.m_Data;
-        other.m_Size = 0;
-        other.m_Data = nullptr;
-    }
-    return *this;
-}
-```
-
-Points:
-
-- Delete destination's old buffer before taking source's buffer, otherwise it leaks.
-- Hollow out source after taking its buffer.
-- Return `String&`, an lvalue reference to the destination, matching ordinary assignment.
-- Self-move check prevents this simple implementation from deleting its own buffer and then taking the dangling pointer.
-
-Guideline: if a class declares one move operation, declare both move constructor and move assignment. Having only one is possible, but usually leaves an inconsistent interface.
-
-## Built-in types gain nothing
-
-For `int`, pointers, and other built-in types, moving is just copying the value. There is no separate owned resource to transfer, so there is no performance gain.
-
-Move semantics matter for resource-owning class types: strings, containers, `unique_ptr`, file handles, and similar RAII types.
-
-## Value-category classification used in the talk
+## Value categories: lvalues and rvalues
 
 Simplified lvalue/rvalue split:
 
@@ -525,6 +433,98 @@ const double& rd = 1;  // int converted to double temporary
 
 Rvalue reference to `const`, such as `const String&&`, still binds only to rvalues, but usually is not useful for move semantics because the source cannot be hollowed out.
 
+## Classification: non-destructive copy vs destructive copy
+
+- Copy constructor / copy assignment: **non-destructive copy**. Source keeps its value.
+- Move constructor / move assignment: **destructive copy**. Destination takes the resource; source is left hollowed out or otherwise changed.
+
+This is the same point as deep copy vs shallow copy plus hollowing out, stated in terms of what happens to the source.
+
+## Why not implement stealing with `String&`?
+
+A stealing constructor could be written with a non-const lvalue reference:
+
+```cpp
+String(String& other)
+    : m_Size(other.m_Size), m_Data(other.m_Data) {
+    other.m_Size = 0;
+    other.m_Data = nullptr;
+}
+```
+
+Problem: an ordinary-looking copy would empty the named source.
+
+```cpp
+String s1("867-5309");
+String s2(s1);   // s1 is now empty
+```
+
+That surprise is what rvalue references avoid. Overload resolution moves only from a temporary or an explicitly surrendered object; a named object is copied unless `std::move` says otherwise.
+
+## Move assignment
+
+Move construction creates a new object. Move assignment overwrites an existing object, so the destination's old resource must be released first.
+
+```cpp
+String& operator=(String&& other) noexcept {
+    if (this != &other) {
+        delete[] m_Data;
+        m_Size = other.m_Size;
+        m_Data = other.m_Data;
+        other.m_Size = 0;
+        other.m_Data = nullptr;
+    }
+    return *this;
+}
+```
+
+Points:
+
+- Delete destination's old buffer before taking source's buffer, otherwise it leaks.
+- Hollow out source after taking its buffer.
+- Return `String&`, an lvalue reference to the destination, matching ordinary assignment.
+- Self-move check prevents this simple implementation from deleting its own buffer and then taking the dangling pointer.
+
+Guideline: if a class declares one move operation, declare both move constructor and move assignment. Having only one is possible, but usually leaves an inconsistent interface.
+
+## Built-in types gain nothing
+
+For `int`, pointers, and other built-in types, moving is just copying the value. There is no separate owned resource to transfer, so there is no performance gain.
+
+Move semantics matter for resource-owning class types: strings, containers, `unique_ptr`, file handles, and similar RAII types.
+
+## `swap`: named objects do not move by themselves
+
+Motivating example: swapping two expensive objects.
+
+Copy version:
+
+```cpp
+template <typename T>
+void swap(T& x, T& y) {
+    T temp(x);   // copy construct
+    x = y;       // copy assign
+    y = temp;    // copy assign
+}
+```
+
+Even if `T` has move operations, this still copies. `x`, `y`, and `temp` have names, so the expressions are lvalues. The compiler cannot assume their contents may be taken.
+
+Move version:
+
+```cpp
+template <typename T>
+void swap(T& x, T& y) {
+    T temp(std::move(x));
+    x = std::move(y);
+    y = std::move(temp);
+}
+```
+
+Each `std::move` is safe here because the source is overwritten immediately afterwards, or, for `temp`, not needed after the last line.
+
+If `T` has no move operations, `std::move` does not create them. Overload resolution falls back to copying where copying is available.
+
 ## Return expressions: implicitly movable
 
 A local object or function parameter in a return statement is implicitly movable:
@@ -550,7 +550,7 @@ C++17 made elision mandatory for prvalues of the same type. NRVO for a named loc
 
 Function parameters are implicitly movable in `return`, but they are not eligible for NRVO because their storage is chosen by the caller.
 
-## Moved-from object, from Q&A
+## Moved-from object: what may be assumed
 
 Do not rely on the value of a moved-from object unless the type specifies it.
 
@@ -561,7 +561,6 @@ Safe assumptions for standard-library types:
 - Operations with no preconditions on its value can be used.
 
 Printing it as if it still held the old value is a bug. For this `String`, the moved-from state is specified: empty shell, size `0`, data `nullptr`.
-
 
 ## Still to cover
 
