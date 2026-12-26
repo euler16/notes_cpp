@@ -418,20 +418,106 @@ This looks contradictory: `f` needs a `this` pointer, so the temporary must have
 
 So a class rvalue is not "no object". It is a short-lived object with no name and no lasting identity. Because nobody can refer to it after the full expression, modifying it, or taking its resources, harms nobody.
 
-Same mechanism when binding references:
+## Lvalue references and temporaries
+
+What C++03 called simply a reference, C++11 calls an lvalue reference, to distinguish it from the new rvalue reference. Lvalue references otherwise behave as before.
+
+### Ordinary lvalue reference: lvalue of the right type only
+
+A pointer to `T` can point only to an lvalue of type `T`. An lvalue reference to `T` likewise binds only to an lvalue of type `T`.
+
+```cpp
+int* pi = &3;    // error: cannot take address of rvalue 3
+int& ri = 3;     // error: cannot bind int& to rvalue 3
+
+int i;
+double* pd = &i; // error: cannot convert int* to double*
+double& rd = i;  // error: cannot bind double& to int lvalue
+```
+
+Two separate restrictions:
+
+- Value category: must be an lvalue.
+- Type: must be `T`, not merely convertible to `T`.
+
+### Exception: lvalue reference to `const`
+
+An lvalue reference to `const T` can bind to an expression that is an rvalue, or has a type other than `T`, provided that expression can be converted to `T`.
+
+```cpp
+const T& r = e;   // e need not be an lvalue of type T
+```
+
+Mechanism: the compiler materialises a temporary object of type `T` holding the converted value, then binds the reference to that temporary.
+
+```cpp
+const double& rd = 1;
+```
+
+Steps:
+
+1. Convert `1` from `int` to `double`.
+2. Materialise a temporary `double` holding `1.0`.
+3. Bind `rd` to that temporary.
+4. Destroy the temporary when execution leaves the scope containing `rd`. Its lifetime is extended to match the reference.
+
+The compiler may compute this at compile time and may not reserve storage for the reference itself. The temporary is the semantic model; the generated code need not contain it literally.
+
+### No unnecessary temporary
+
+If a suitable object already exists, the reference binds directly to it. No copy is invented.
+
+```cpp
+int i;
+const int& ri = i;   // ri binds directly to i
+```
+
+So `const T&` has two modes:
+
+- Argument is an lvalue of type `T`: bind directly to that object.
+- Argument is an rvalue or needs conversion: materialise a temporary `T`, bind to that.
+
+This is why a copy constructor taking `const String&` accepts both a named `String` and a temporary `String`. It also explains the limitation: inside the constructor, the two cases look the same, and `const` forbids hollowing out the source in either case.
+
+### Rvalue references
+
+An rvalue reference is written with `&&`:
+
+```cpp
+int&& ri = 10;
+double&& f(int&& ri);   // rvalue references as parameter and return types
+```
+
+Rvalue references bind only to rvalues. This holds even for rvalue reference to `const`:
+
+```cpp
+int n = 10;
+int&& ri = n;          // error: n is an lvalue
+const int&& rj = n;    // error: n is an lvalue
+const int&& rk = 20;   // OK: 20 is an rvalue
+```
+
+Binding an rvalue reference to an rvalue triggers temporary materialisation, as with a class rvalue used as an object:
 
 ```cpp
 int&& ri = 3;   // temporary int materialised, ri binds to it
-++ri;           // modifies that temporary
+++ri;           // OK: ri is a named lvalue referring to that temporary
 ```
 
-`const T&` can also bind to a converted value by materialising a temporary:
+Because the reference is to non-`const`, the temporary can be modified through it. For a class type, that is what permits a move constructor to hollow out its source.
 
-```cpp
-const double& rd = 1;  // int converted to double temporary
-```
+Rvalue reference to `const`, such as `const String&&`, still binds only to rvalues, but usually is not useful for move semantics: the source is disposable, yet `const` prevents taking its resources.
 
-Rvalue reference to `const`, such as `const String&&`, still binds only to rvalues, but usually is not useful for move semantics because the source cannot be hollowed out.
+### Binding summary
+
+| Declaration | Binds to lvalue `T` | Binds to rvalue / convertible |
+|---|---|---|
+| `T&` | yes | no |
+| `const T&` | yes, directly | yes, via materialised temporary |
+| `T&&` | no | yes, rvalues only |
+| `const T&&` | no | yes, rvalues only |
+
+Overloading on `const T&` and `T&&` therefore separates the two cases that `const T&` alone merges: preserve the source, or take from it.
 
 ## Classification: non-destructive copy vs destructive copy
 
