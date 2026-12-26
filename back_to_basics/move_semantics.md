@@ -830,7 +830,30 @@ Each `std::move` is safe here because the source is overwritten immediately afte
 
 If `T` has no move operations, `std::move` does not create them. Overload resolution falls back to copying where copying is available.
 
-## Return expressions: implicitly movable
+## Return expressions: the exception
+
+General rule: a named object is an lvalue expression, so using it copies, and moving from it requires `std::move`. A return expression naming a local object or function parameter is the exception. It is implicitly movable: overload resolution treats it as an rvalue for selecting the constructor that initialises the return value, even though the name itself is an lvalue expression everywhere else.
+
+Reason: the compiler knows this is the object's last use. After `return`, the local is destroyed, so hollowing it out harms nobody. No explicit permission is needed because there is no later use to protect.
+
+This exception is what makes returning by value work for `operator+`:
+
+```cpp
+my_string operator+(const my_string& s1, const my_string& s2)
+{
+    my_string result = /* concatenation */;
+    return result;   // implicitly movable: no copy, no std::move needed
+}
+```
+
+Chain:
+
+1. `result` is a named local, normally an lvalue.
+2. In the return expression, it is implicitly movable.
+3. The return type is `my_string`, by value, so at the call site `s1 + s2` is an rvalue expression.
+4. That rvalue binds to `my_string&&`, selecting move construction or move assignment in the caller, unless the transfer is elided entirely.
+
+Returning `my_string&&` instead would break step 3. An rvalue reference carries no object; it only refers to one that must live somewhere else. The only candidate is the local `result`, which is destroyed as the function returns, so the reference would dangle. Return by value is not a weaker substitute for returning an rvalue reference. It is the mechanism that produces the rvalue, and the return-expression exception is what lets the local feed into it without copying.
 
 A local object or function parameter in a return statement is implicitly movable:
 
