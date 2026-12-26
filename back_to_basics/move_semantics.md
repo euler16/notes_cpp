@@ -8,7 +8,17 @@ Useful when the source is a temporary, or when the source will not be needed aga
 
 ## Example
 
-A temporary `String` is passed to `Entity`. `Entity` stores the string as `m_Name`.
+Basic `Entity` class: it stores a `String` member, `m_Name`, and can print it.
+
+```cpp
+class Entity {
+    String m_Name;
+public:
+    void PrintName();
+};
+```
+
+A temporary `String` is passed to `Entity`:
 
 ```cpp
 Entity entity(String("Cherno"));
