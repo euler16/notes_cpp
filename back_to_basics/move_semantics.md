@@ -459,15 +459,56 @@ Useful distinction:
 
 Modern C++ has finer value categories (`glvalue`, `prvalue`, `xvalue`), but the simplified split is enough for the copy/move overload choice here.
 
-## Class rvalues and temporary materialisation
+## Class rvalues
 
-A class temporary is an rvalue, but a non-const member function can still be called on it:
+A class rvalue is an expression of class type that produces a temporary object rather than referring to a named, lasting object.
+
+Ways to get one:
+
+- Function returning a class object by value.
+- Cast expression yielding a class type.
+- Operator expression returning a class object by value.
 
 ```cpp
-T(7).f(0);
+class T {
+public:
+    T(int);
+    int f(int);   // non-const member function
+};
+
+T g(int);         // returns T by value
+
+g(3);             // class rvalue: T returned by value
+T(0);             // class rvalue: function-style cast / temporary construction
+(T)0;             // class rvalue: C-style cast
+static_cast<T>(0) // class rvalue: new-style cast
 ```
 
-For `f` to run, the temporary must exist as an object with an address for `this`. This is temporary materialisation. The temporary is destroyed at the end of the full expression.
+In the `String` example:
+
+```cpp
+String s1("abc");
+String s2("def");
+String s3(s1 + s2);   // s1 + s2 is a class rvalue
+```
+
+`s1` and `s2` are lvalues: named objects that remain usable. `s1 + s2` is a temporary `String` created only to carry the concatenated value into `s3`. Once `s3` is constructed, that temporary is destroyed. This is why its buffer can be taken over instead of copied.
+
+Like other rvalues, a class rvalue cannot have its address taken directly:
+
+```cpp
+T* p = &T(42);   // error: T(42) is an rvalue
+```
+
+But a member function can be called on it, even a non-const one that modifies it:
+
+```cpp
+T(7).f(0);       // f may modify the temporary T
+```
+
+This looks contradictory: `f` needs a `this` pointer, so the temporary must have an address. The resolution is temporary materialisation: when a class rvalue is used in a way that requires an object, the compiler materialises a temporary object for it, with storage and an address. The temporary is destroyed at the end of the full expression, after `f` returns.
+
+So a class rvalue is not "no object". It is a short-lived object with no name and no lasting identity. Because nobody can refer to it after the full expression, modifying it, or taking its resources, harms nobody.
 
 Same mechanism when binding references:
 
