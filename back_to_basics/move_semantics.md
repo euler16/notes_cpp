@@ -1,8 +1,6 @@
 # Move semantics
 
-Sources:
-- [Move Semantics in C++ - The Cherno](https://www.youtube.com/watch?v=ehMg6zvXuMY)
-- [Back to Basics: Move Semantics - Ben Saks - CppCon 2025](https://www.youtube.com/watch?v=szU5b972F7E); [Back_To_Basics_Move_Semantics.pdf](https://github.com/CppCon/CppCon2025/blob/main/Presentations/Back_To_Basics_Move_Semantics.pdf)
+Source: [Move Semantics in C++ - The Cherno](https://www.youtube.com/watch?v=ehMg6zvXuMY)
 
 Move semantics: transfer resources from one object to another instead of copying them.
 
@@ -351,18 +349,16 @@ auto new_owner = std::move(owner);
 
 Do not write `return std::move(local);` for a local variable. Returning the local already permits copy elision or moving. `std::move` can prevent copy elision.
 
-## Additions from Ben Saks
+Source for the following sections: [Back to Basics: Move Semantics - Ben Saks - CppCon 2025](https://www.youtube.com/watch?v=szU5b972F7E); [Back_To_Basics_Move_Semantics.pdf](https://github.com/CppCon/CppCon2025/blob/main/Presentations/Back_To_Basics_Move_Semantics.pdf)
 
-### Classification: non-destructive copy vs destructive copy
-
-Saks gives a useful classification:
+## Classification: non-destructive copy vs destructive copy
 
 - Copy constructor / copy assignment: **non-destructive copy**. Source keeps its value.
 - Move constructor / move assignment: **destructive copy**. Destination takes the resource; source is left hollowed out or otherwise changed.
 
 This is the same point as deep copy vs shallow copy plus hollowing out, stated in terms of what happens to the source.
 
-### Why not implement stealing with `String&`?
+## Why not implement stealing with `String&`?
 
 A stealing constructor could be written with a non-const lvalue reference:
 
@@ -383,9 +379,9 @@ String s2(s1);   // s1 is now empty
 
 That surprise is what rvalue references avoid. Overload resolution moves only from a temporary or an explicitly surrendered object; a named object is copied unless `std::move` says otherwise.
 
-### `swap`: named objects do not move by themselves
+## `swap`: named objects do not move by themselves
 
-Motivating example from Saks: swapping two expensive objects.
+Motivating example: swapping two expensive objects.
 
 Copy version:
 
@@ -415,7 +411,7 @@ Each `std::move` is safe here because the source is overwritten immediately afte
 
 If `T` has no move operations, `std::move` does not create them. Overload resolution falls back to copying where copying is available.
 
-### Move assignment
+## Move assignment
 
 Move construction creates a new object. Move assignment overwrites an existing object, so the destination's old resource must be released first.
 
@@ -439,17 +435,17 @@ Points:
 - Return `String&`, an lvalue reference to the destination, matching ordinary assignment.
 - Self-move check prevents this simple implementation from deleting its own buffer and then taking the dangling pointer.
 
-Guideline from Saks: if a class declares one move operation, declare both move constructor and move assignment. Having only one is possible, but usually leaves an inconsistent interface.
+Guideline: if a class declares one move operation, declare both move constructor and move assignment. Having only one is possible, but usually leaves an inconsistent interface.
 
-### Built-in types gain nothing
+## Built-in types gain nothing
 
 For `int`, pointers, and other built-in types, moving is just copying the value. There is no separate owned resource to transfer, so there is no performance gain.
 
 Move semantics matter for resource-owning class types: strings, containers, `unique_ptr`, file handles, and similar RAII types.
 
-### Value-category classification used in the talk
+## Value-category classification used in the talk
 
-Saks uses the older, simplified lvalue/rvalue split:
+Simplified lvalue/rvalue split:
 
 - Lvalue: expression referring to an object with identity. Example: `n`, `x[i + 1]`, a named variable.
 - Rvalue: expression producing a value or temporary. Examples: `1`, `'a'`, enumeration constant, function returning by value, `s1 + s2`.
@@ -463,7 +459,7 @@ Useful distinction:
 
 Modern C++ has finer value categories (`glvalue`, `prvalue`, `xvalue`), but the simplified split is enough for the copy/move overload choice here.
 
-### Class rvalues and temporary materialisation
+## Class rvalues and temporary materialisation
 
 A class temporary is an rvalue, but a non-const member function can still be called on it:
 
@@ -488,7 +484,7 @@ const double& rd = 1;  // int converted to double temporary
 
 Rvalue reference to `const`, such as `const String&&`, still binds only to rvalues, but usually is not useful for move semantics because the source cannot be hollowed out.
 
-### Return expressions: implicitly movable
+## Return expressions: implicitly movable
 
 A local object or function parameter in a return statement is implicitly movable:
 
@@ -509,11 +505,11 @@ return std::move(temp);
 
 `std::move(temp)` is no longer just the name of the local object, so named return value optimisation (NRVO) cannot apply. The compiler must move-construct the return value instead of constructing `temp` directly in the return location.
 
-Precision note: Saks says NRVO became mandatory in C++17. That overstates it. C++17 made elision mandatory for prvalues of the same type; NRVO for a named local remains permitted, not required, though compilers commonly do it.
+C++17 made elision mandatory for prvalues of the same type. NRVO for a named local remains permitted, not required, though compilers commonly do it.
 
 Function parameters are implicitly movable in `return`, but they are not eligible for NRVO because their storage is chosen by the caller.
 
-### Moved-from object, from Q&A
+## Moved-from object, from Q&A
 
 Do not rely on the value of a moved-from object unless the type specifies it.
 
