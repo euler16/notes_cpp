@@ -353,6 +353,74 @@ Source for the following sections: [Back to Basics: Move Semantics - Ben Saks - 
 
 ## Value categories: lvalues and rvalues
 
+### Lvalue/rvalue is a property of an expression, not of an object
+
+Simplest case:
+
+```cpp
+int f() { return 42; }
+
+int x = f();
+```
+
+- Expression `x` is an lvalue: it names an object that persists.
+- Expression `f()` is an rvalue: it produces the value `42`, but does not name an object that can be referred back to.
+
+```cpp
+f() = 7;   // error
+&f();      // error
+```
+
+Change only the type:
+
+```cpp
+my_string g() { return my_string("hello"); }
+
+my_string s = g();
+```
+
+Same shape:
+
+- Expression `s` is an lvalue.
+- Expression `g()` is an rvalue.
+
+Difference: a `my_string` value is carried by an object. When the caller needs that object — to bind a reference to it, call a member function on it, or move from it — a temporary object is materialised to hold it.
+
+A function returning by value therefore creates an rvalue at the call site.
+
+| Return type | Call expression | Meaning |
+|---|---|---|
+| `T&` | lvalue | refers to an existing object |
+| `T&&` | rvalue | refers to an existing object somewhere; that object must outlive the call |
+| `T` | rvalue | produces a new value; no pre-existing object needed |
+
+This is why `operator+` returns by value:
+
+```cpp
+my_string operator+(const my_string& s1, const my_string& s2)
+{
+    my_string result = /* concatenation */;
+    return result;
+}
+```
+
+Inside the function, `result` is a named local, so the expression `result` is an lvalue there. The return type is `my_string`, so what crosses the function boundary is a value, and at the call site `s1 + s2` is an rvalue expression.
+
+Because it is an rvalue, it can bind to `my_string&&`, the parameter type of the move constructor and move assignment:
+
+```cpp
+my_string s3 = s1 + s2;   // move constructor selected, or transfer elided
+s3 = s1 + s2;             // move assignment selected
+```
+
+Returning `my_string&&` would not do this. An rvalue reference does not own or carry an object; it only refers to an object that must live somewhere else and may be hollowed out. Returning an rvalue reference to the local `result` would dangle when `result` is destroyed at return.
+
+- Return by value: "here is a new thing, do what you like with it."
+- Return by reference: "here is that existing thing over there."
+
+A new thing with no name and no lasting identity is what an rvalue is.
+
+
 Simplified lvalue/rvalue split:
 
 - Lvalue: expression referring to an object with identity. Example: `n`, `x[i + 1]`, a named variable.
