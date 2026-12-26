@@ -63,14 +63,18 @@ String(const String& other)
 `Entity` takes the name by const reference:
 
 ```cpp
-class Entity {
+class Entity
+{
 public:
-    Entity(const String& name) : m_Name(name) {}
-
-    void PrintName() const {
-        m_Name.Print();
+    Entity(const String& name)
+        : m_Name(name)
+    {
     }
 
+    void PrintName()
+    {
+        m_Name.Print();
+    }
 private:
     String m_Name;
 };
@@ -154,6 +158,31 @@ Entity(String&& name) : m_Name(std::move(name)) {}
 ```
 
 Same result.
+
+Final `Entity` definition:
+
+```cpp
+class Entity
+{
+public:
+    Entity(const String& name)
+        : m_Name(name)
+    {
+    }
+
+    Entity(String&& name)
+        : m_Name(std::move(name))
+    {
+    }
+
+    void PrintName()
+    {
+        m_Name.Print();
+    }
+private:
+    String m_Name;
+};
+```
 
 ## `std::move`
 
