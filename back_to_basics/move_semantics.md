@@ -547,7 +547,7 @@ So `const T&` has two modes:
 
 This is why a copy constructor taking `const String&` accepts both a named `String` and a temporary `String`. It also explains the limitation: inside the constructor, the two cases look the same, and `const` forbids hollowing out the source in either case.
 
-### Rvalue references
+## Rvalue references and temporaries
 
 An rvalue reference is written with `&&`:
 
@@ -555,6 +555,8 @@ An rvalue reference is written with `&&`:
 int&& ri = 10;
 double&& f(int&& ri);   // rvalue references as parameter and return types
 ```
+
+### Bind only to rvalues
 
 Rvalue references bind only to rvalues. This holds even for rvalue reference to `const`:
 
@@ -565,6 +567,10 @@ const int&& rj = n;    // error: n is an lvalue
 const int&& rk = 20;   // OK: 20 is an rvalue
 ```
 
+This is the new distinction C++11 added. Before rvalue references, `const T&` bound both to a named object that had to remain usable and to a temporary about to disappear, so a constructor could not tell the two cases apart and could hollow out neither source. `T&&` identifies the second case: a temporary, or an object explicitly surrendered with `std::move`, whose resources may be taken.
+
+### Binding materialises a temporary
+
 Binding an rvalue reference to an rvalue triggers temporary materialisation, as with a class rvalue used as an object:
 
 ```cpp
@@ -572,9 +578,58 @@ int&& ri = 3;   // temporary int materialised, ri binds to it
 ++ri;           // OK: ri is a named lvalue referring to that temporary
 ```
 
-Because the reference is to non-`const`, the temporary can be modified through it. For a class type, that is what permits a move constructor to hollow out its source.
+Steps:
 
-Rvalue reference to `const`, such as `const String&&`, still binds only to rvalues, but usually is not useful for move semantics: the source is disposable, yet `const` prevents taking its resources.
+1. The rvalue `3` is a value, not yet an object with storage.
+2. Binding `ri` to it materialises a temporary `int` holding `3`.
+3. `ri` refers to that temporary.
+4. The temporary's lifetime is extended to match `ri`'s scope, as with `const T&`.
+
+Because the reference is to non-`const`, the temporary can be modified through it. For a class type, that is what permits a move constructor to hollow out its source: take the buffer, then set the source's pointer to `nullptr` and its size to `0`.
+
+### A named rvalue reference is an lvalue
+
+Once bound, the reference has a name, and using that name is an lvalue expression:
+
+```cpp
+void take(my_string&& s)
+{
+    my_string t = s;             // copies: s is an lvalue here
+    my_string u = std::move(s);  // moves: std::move casts s back to rvalue
+}
+```
+
+The parameter type `my_string&&` controlled what could be passed in. It does not make every later use of `s` an rvalue. Moving from it again requires `std::move`.
+
+### Rvalue reference to `const`
+
+```cpp
+const my_string&& r = my_string("hello");   // binds: rvalue
+```
+
+`const T&&` still binds only to rvalues, but usually is not useful for move semantics: the source is disposable, yet `const` prevents taking its resources. Overload resolution will prefer `const T&` or `T&&` in the cases that matter, so `const T&&` parameters are rare.
+
+### Temporaries and lifetime
+
+A temporary created for a full expression is destroyed at the end of that full expression, unless its lifetime is extended by binding it directly to a reference:
+
+```cpp
+my_string s = s1 + s2;
+// temporary from s1 + s2 lives until the semicolon;
+// s move-constructs from it first, or the transfer is elided
+
+const my_string& r = s1 + s2;
+// temporary's lifetime extended to r's scope
+
+my_string&& rr = s1 + s2;
+// temporary's lifetime extended to rr's scope; rr may be moved from
+```
+
+Lifetime extension applies to the temporary bound directly to the reference. It does not rescue a reference returned from a function, or a reference to a member of a temporary:
+
+```cpp
+const char& c = my_string("hello")[0];   // dangling: temporary dies at semicolon
+```
 
 ### Binding summary
 
