@@ -106,6 +106,7 @@ String(String&& other) noexcept
 
 - `String&&` binds to a temporary or explicitly surrendered object.
 - Move constructor steals the pointer. No allocation, no character copy.
+- Move is implemented by hollowing out the original object: destination takes the buffer, source is left as an empty shell.
 - Source must be left in a state its destructor can handle.
 - Here source becomes empty: size `0`, data `nullptr`.
 - `delete[] nullptr` is harmless.
@@ -186,7 +187,7 @@ After a move:
 - Source can be assigned a new value.
 - Do not rely on the old contents.
 
-In this `String`, moved-from state is specified by the implementation: empty.
+In this `String`, moved-from state is specified by the implementation: hollowed out and empty.
 
 For `std::string`, do not assume moved-from string is empty.
 
