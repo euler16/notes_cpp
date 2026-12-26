@@ -134,6 +134,97 @@ Copy constructor is like a deep copy. Move constructor is like a shallow copy, p
 
 Without hollowing out the source, a shallow copy would cause both destructors to delete the same buffer.
 
+## Question: what stops a shallow copy in the copy constructor?
+
+Nothing in the language. This compiles:
+
+```cpp
+String(const String& other)
+    : m_Size(other.m_Size), m_Data(other.m_Data)
+{
+}
+```
+
+Problem: both objects now contain the same pointer.
+
+```text
+a.m_Data ---+
+            +---> [ C h e r n o ]
+b.m_Data ---+
+```
+
+Both destructors run `delete[] m_Data`.
+
+1. First destructor deletes the buffer.
+2. Second destructor deletes the same buffer again.
+
+Double-free. Undefined behaviour.
+
+Copy constructor cannot hollow out the source to fix this:
+
+```cpp
+other.m_Data = nullptr;  // invalid: other is const
+```
+
+- Copy constructor: source must remain usable, so destination needs its own buffer. Deep copy.
+- Move constructor: source may be hollowed out, so destination can take the existing buffer. Shallow copy of pointer, plus nulling source.
+
+Class invariant for this owning `String`: each buffer has exactly one owner responsible for deleting it.
+
+## Question: why were rvalue references needed?
+
+Before rvalue references, constructor could not distinguish:
+
+```cpp
+String name("Cherno");
+Entity entity(name);              // name must remain usable
+```
+
+from:
+
+```cpp
+Entity entity(String("Cherno"));  // temporary is about to disappear
+```
+
+Both arguments bind to:
+
+```cpp
+Entity(const String& name);
+```
+
+- `const String&` binds to existing object and temporary.
+- Inside constructor, no way to know which caller supplied.
+- `const` also prevents hollowing out the source.
+
+Non-const lvalue reference does not solve it:
+
+```cpp
+Entity(String& name);
+```
+
+- Binds to `name`.
+- Does not bind to temporary `String("Cherno")`.
+
+Rvalue reference adds the missing distinction:
+
+```cpp
+Entity(const String& name);  // existing object: preserve it, deep-copy
+Entity(String&& name);       // temporary or surrendered object: may hollow it out
+```
+
+Overload resolution:
+
+```cpp
+String name("Cherno");
+Entity a(name);               // const String&: copy
+Entity b(String("Cherno"));   // String&&: move
+Entity c(std::move(name));    // String&&: move
+```
+
+Rvalue reference expresses: object is disposable, or owner has surrendered it, so its resources may be taken instead of copied.
+
+Rvalue reference does not itself perform the move. It provides overload distinction and permission. Move constructor does shallow copy of pointer and hollows out source.
+
 ## Step 4: `Entity(String&&)` still copies
 
 Add an rvalue-reference constructor to `Entity`:
