@@ -10,3 +10,4 @@ Notes from CppCon Back to Basics talks and basic C++ topics.
 
 - [Lvalue and rvalue](lvalue_rvalue.md) - [Value categories - cppreference.com](https://cppreference.com/cpp/language/value_category); [Reference declaration - cppreference.net](http://cppreference.net/cpp/language/reference.html)
 - [Move semantics](move_semantics.md) - [Move Semantics in C++ - The Cherno](https://www.youtube.com/watch?v=ehMg6zvXuMY); [Back to Basics: Move Semantics - Ben Saks - CppCon 2025](https://www.youtube.com/watch?v=szU5b972F7E); [Back_To_Basics_Move_Semantics.pdf](https://github.com/CppCon/CppCon2025/blob/main/Presentations/Back_To_Basics_Move_Semantics.pdf)
+- [Initialization](initialization.md) - [Back to Basics: Initialization in C++ - Ben Saks - CppCon 2023](https://www.youtube.com/watch?v=_23qmZtDBxg)
