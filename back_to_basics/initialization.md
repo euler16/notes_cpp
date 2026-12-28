@@ -1,6 +1,5 @@
 # Initialization
 
-Source: [Back to Basics: Initialization in C++ - Ben Saks - CppCon 2023](https://www.youtube.com/watch?v=_23qmZtDBxg). Slides repository: [CppCon/CppCon2023](https://github.com/CppCon/CppCon2023) — no initialization slide deck is present in its `Presentations/` folder, so these notes follow the video.
 
 Opening question: which constructor does each statement invoke?
 
