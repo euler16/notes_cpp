@@ -2,10 +2,10 @@
 
 ## TL;DR
 
-- `std::move` is only a cast. The overloads can move if they exist.
-- Temporary objects are picked up by default using move operations.
-- **Only** if we have an object *we* no longer want to use we can say `std::move`.
-- Move semantics is nothing else than an additional overload that is allowed and expected to steal data from a source object.
+- **`std::move` is only a cast. The overloads can move if they exist.**
+- **Temporary objects are picked up by default using move operations.**
+- **Only if we have an object *we* no longer want to use we can say `std::move`.**
+- **Move semantics is nothing else than an additional overload that is allowed and expected to steal data from a source object.**
 
 Source: [Back to Basics: C++ Move Semantics - Andreas Fertig - CppCon 2022](https://youtu.be/knEaMpytRMA)
 
