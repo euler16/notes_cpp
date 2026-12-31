@@ -920,9 +920,224 @@ Safe assumptions for standard-library types:
 
 Printing it as if it still held the old value is a bug. For this `String`, the moved-from state is specified: empty shell, size `0`, data `nullptr`.
 
+Source: [Back to Basics: C++ Move Semantics - Andreas Fertig - CppCon 2022](https://youtu.be/knEaMpytRMA)
+
+## Move in C++ is non-destructive
+
+Two kinds of move exist across languages:
+
+- **Destructive move**: after the move, the source object is destroyed and cannot be touched again. There is no moved-from state to reason about.
+- **Non-destructive move**: the source object lives on under the ordinary lifetime rules — until the end of the full expression for a temporary, or the end of its scope for a named object.
+
+C++ has the non-destructive kind. That is why the moved-from state is a question at all: the object is still there, so its invariants must still hold and it must at least be safely destroyable. The advantage is that the move itself can be a constant-time operation — swapping pointers and sizes — with the source's destruction deferred to whenever its lifetime ends, instead of paying for deallocation inside the move.
+
+A practical way to avoid moved-from reasoning is to treat moved-from objects as if the move were destructive: do not use them again, except to destroy them or assign a new value. Reuse a moved-from object only where measurement shows it pays.
+
+## Move is nothing special: one more overload
+
+Move semantics is a performance optimisation, not a correctness feature. The mechanism is ordinary function overloading. Start with the two familiar overloads:
+
+```cpp
+void fun(std::vector<int>& by_ref);        // caller keeps using it; may modify
+void fun(const std::vector<int>& by_cref); // caller keeps using it; read-only
+```
+
+A temporary argument, `fun({3, 5, 6})`, selects the `const&` overload, because a `const` lvalue reference binds to temporaries. That is correct, but it throws away an opportunity: the temporary will be destroyed at the end of the full expression, so nobody needs its contents preserved. Adding a third overload captures exactly that case:
+
+```cpp
+void fun(std::vector<int>&& by_rvalue_ref); // temporary: contents may be taken
+```
+
+Now `fun(v)` selects `&`, `fun(cv)` selects `const&`, and `fun({3, 5, 6})` selects `&&`. Nothing else changed. The `&&` parameter must be modifiable — not `const` — because taking the contents means modifying the source: hollowing it out. A `const T&&` parameter cannot be moved from and is nearly useless.
+
+The same overload pattern, applied to constructors and assignment operators, is all move semantics is:
+
+- copy constructor `T(const T&)` vs move constructor `T(T&&)`;
+- copy assignment `operator=(const T&)` vs move assignment `operator=(T&&)`.
+
+## Move vs copy, and move as a partial swap
+
+Copying duplicates the resource: a new allocation, every element copied, the source unchanged. Moving transfers the resource: the destination takes over the source's buffer and bookkeeping, and the source is left as an empty shell. The cost of a move does not grow with the amount of data; the cost of a copy does.
+
+Only types that own something transferable profit. A class holding a heap buffer, a file descriptor or a socket handle can hand it over. A class holding only plain values — two `int`s, say — has nothing to transfer, and moving it costs the same as copying it. Even `std::string` profits only when its characters live on the heap; a short string stored inside the object (small-string optimisation) is copied character by character either way.
+
+Implementing a move is a partial swap: take the source's members, then reset the source to a valid empty state.
+
+```cpp
+struct Buffer {
+    char* data = nullptr;
+    std::size_t size = 0;
+
+    Buffer(Buffer&& other) noexcept
+        : data(other.data), size(other.size) {
+        other.data = nullptr;   // hollow out the source
+        other.size = 0;
+    }
+    // ...
+};
+```
+
+Every member and every base class must be moved, not copied. In a member initializer list, a named member of the source is an lvalue, so each one needs its own `std::move`:
+
+```cpp
+struct Base {
+    std::string b;
+};
+
+struct Derived : Base {
+    std::string d;
+
+    Derived(Derived&& other) noexcept
+        : Base(std::move(other))          // move the base subobject
+        , d(std::move(other.d)) {}        // move the member
+
+    Derived& operator=(Derived&& other) noexcept {
+        Base::operator=(std::move(other));
+        d = std::move(other.d);
+        return *this;
+    }
+};
+```
+
+Forgetting `std::move` on a member silently copies that member. The code still compiles and behaves correctly; it is just slower, which makes this an easy performance bug to ship.
+
+## Rules for `std::move`
+
+`std::move` does not move anything; it is a cast to an rvalue reference that permits a move operation to be selected. Most of the time it should not be written at all, because temporaries are already rvalues and locals in a return statement are implicitly movable. The cases where writing it is wrong or pointless:
+
+- **On a return value**: `return std::move(temp);` prevents named return value optimisation and can force a move where elision would have done nothing. Write `return temp;`.
+- **On a temporary**: `fun(std::move(Widget{}))` adds nothing; the temporary is already an rvalue.
+- **On a `const` object**: `std::move` preserves `const`, so the result binds to the copy constructor, not the move constructor. It looks like a move and performs a copy.
+- **Before the last use**: after `sink(std::move(payload))`, `payload` is in a valid but unspecified state. Moving from a named object is a promise that its old value is no longer needed.
+
+The remaining legitimate use is the one from earlier sections: handing over a named object at its last use, where the receiving side has a move operation to select.
+
+## Forwarding references and `std::forward`
+
+`T&&` does not always mean rvalue reference. In a function template where `T` is deduced from the argument, `T&&` is a **forwarding reference** and binds to lvalues as well as rvalues:
+
+```cpp
+template <typename T>
+void relay(T&& arg);   // forwarding reference: T is deduced
+
+void relay(Widget&& arg);  // rvalue reference: Widget is fixed, nothing deduced
+```
+
+The same applies to `auto&&` in a generic lambda. It does not apply when `T` is already known — a member function of a class template, `std::vector<T>&&`, or a `const T&&` are ordinary rvalue references.
+
+Deduction records what the caller passed, through **reference collapsing**: when references combine, any `&` in the combination makes the result `&`; only `&&` combined with `&&` stays `&&`.
+
+| Caller passes | `T` deduced as | Parameter type after collapsing |
+|---|---|---|
+| lvalue `Widget` | `Widget&` | `Widget&` |
+| rvalue `Widget` | `Widget` | `Widget&&` |
+
+Inside `relay`, the parameter `arg` has a name, so the expression `arg` is an lvalue either way. Passing it on plainly would always copy. `std::move(arg)` would always move — including when the caller passed an lvalue they still own. `std::forward<T>(arg)` restores the caller's original category:
+
+```cpp
+struct Widget {
+    std::string name;
+};
+
+void sink(Widget&&);       // may take the contents
+void sink(const Widget&);  // read-only
+
+template <typename T>
+void relay(T&& arg) {
+    sink(std::forward<T>(arg));
+}
+
+Widget w{"x"};
+relay(w);               // T = Widget&  -> forwards as lvalue -> const& overload
+relay(Widget{"y"});     // T = Widget   -> forwards as rvalue -> && overload
+relay(std::move(w));    // T = Widget   -> forwards as rvalue -> && overload
+```
+
+This is **perfect forwarding**: a wrapper passes its argument on exactly as it received it. It is the mechanism inside `std::make_unique`, `emplace_back` and similar factory and container functions, which must construct an object from arguments without copying lvalues or failing to move rvalues.
+
+Rule of thumb:
+
+- `std::move` for a named object you own and are finished with.
+- `std::forward<T>` for a forwarding-reference parameter, and only there. Using `std::forward` outside that context, or `std::move` on a forwarding reference, breaks the caller's expectation in one direction or the other.
+
+## `noexcept` move operations and the standard library
+
+A move operation should be declared `noexcept` whenever it genuinely cannot throw — the common case, since moving is usually swapping pointers and sizes. This is not decoration; standard-library containers change behaviour based on it.
+
+When a `std::vector` grows, it allocates a new buffer and transfers the elements. If transferring element 50 of 100 threw, the old buffer would hold 49 moved-from husks and the operation could not be rolled back. To keep its strong exception guarantee, `vector` therefore copies elements during reallocation unless the move constructor is known not to throw. The mechanism is `std::move_if_noexcept`: it casts to an rvalue reference only if the move constructor is `noexcept` (or the type cannot be copied at all), and otherwise casts to `const&`, selecting the copy.
+
+So a custom type with a throwing — or merely unmarked — move constructor is silently copied by containers, losing the performance move semantics was for. Mark move construction and move assignment `noexcept` when they cannot throw, and check the result with a trait rather than by eye:
+
+```cpp
+struct Buffer {
+    std::string data;
+    Buffer() = default;
+    Buffer(Buffer&&) noexcept = default;
+    Buffer& operator=(Buffer&&) noexcept = default;
+};
+
+static_assert(std::is_nothrow_move_constructible_v<Buffer>);
+```
+
+The same caution applies to `std::initializer_list`: its elements are `const`, so constructing a container from an initializer list copies the elements even if they were temporaries. `std::vector<Widget> v{Widget{}};` copies; `v.push_back(Widget{});` and `v.emplace_back(...)` move or construct in place.
+
+## When special members are lost
+
+Move operations are generated only under conditions, and small declarations remove them silently:
+
+- Declaring a copy constructor or copy assignment suppresses generation of both move operations. Rvalues then fall back to copying.
+- Declaring a move constructor or move assignment deletes the copy operations.
+- Declaring a destructor — including `~T() = default;` — suppresses generation of both move operations. `= default` on the destructor does not bring them back; the move operations must be defaulted explicitly as well, and once they are, the copy operations need the same treatment if copying is still wanted.
+- `std::is_move_constructible_v<T>` does not prove a move constructor exists: it is also true when copying is possible, because an rvalue can bind to `const T&`. It tests "can be constructed from an rvalue", by move or by copy.
+
+This is the practical content of the Rule of Zero and the Rule of Five. Prefer the Rule of Zero: compose members that manage themselves (`std::string`, `std::vector`, `std::unique_ptr`) and declare none of the five special members, so the generated ones are correct and `noexcept` where the members are. If a class manages a resource directly and needs any of destructor, copy constructor, copy assignment, move constructor or move assignment, decide all five deliberately — define, `= default`, or `= delete` each one.
+
+A related trap: a user-declared special member is not the same as a user-defined one. `= default` still counts as user-declared for the generation rules above, even though the compiler writes the body.
+
+## Ref-qualifiers: moving out of a temporary `*this`
+
+Member functions can be overloaded on whether the object they are called on is an lvalue or an rvalue, using ref-qualifiers after the parameter list:
+
+```cpp
+struct Buffer {
+    std::string data;
+
+    const std::string& get() const& { return data; }        // named object: lend
+    std::string get() && { return std::move(data); }         // temporary: take
+};
+
+Buffer b;
+b.data = "hi";
+const std::string& ref = b.get();          // & overload: no copy, b intact
+std::string taken = std::move(b).get();    // && overload: contents moved out
+```
+
+Without the `&&` overload, calling `get()` on a temporary would copy the member out of an object about to be destroyed. With it, the member is moved. The same applies to assignment operators: an `&&`-qualified assignment can be deleted to forbid assigning to a temporary, `Buffer& operator=(const Buffer&) && = delete;`, catching a class of meaningless statements at compile time.
+
+Ref-qualifiers are a last-drop optimisation: they matter when a member is expensive to copy and the object is known to be a temporary. They are not needed for ordinary correctness.
+
+## Implicit move
+
+Some contexts move without `std::move` being written, because the object is known to be at its last use:
+
+- Returning a local variable or parameter by value: implicitly movable, with copy elision tried first.
+- Throwing a local exception object, and catching by value, follow the same pattern.
+- Since C++20, returning a parameter or a member-access expression in some cases is also implicitly movable; the safe habit is unchanged — do not write `std::move` in a return statement, and let elision or the implicit move happen.
+
+## Move semantics checklist
+
+- Move is an optimisation: a third overload, `T&&`, beside `T&` and `const T&`. The parameter must be modifiable.
+- C++ move is non-destructive. The moved-from object lives on, valid but unspecified; treat it as destroyed unless reuse is measured to pay.
+- Only types owning a transferable resource profit. Moving plain values costs what copying costs.
+- Move every member and base class; a forgotten `std::move` in an initializer list silently copies.
+- Do not write `std::move` on return values, on temporaries, or on `const` objects. Write it at the last use of a named object.
+- `T&&` with deduced `T` is a forwarding reference. Forward it with `std::forward<T>`; never `std::move` it.
+- Mark move operations `noexcept` when they cannot throw, or containers will copy instead of move. Verify with `std::is_nothrow_move_constructible_v`.
+- Watch the generation rules: a declared destructor, even `= default`, removes the generated move operations.
+- Prefer the Rule of Zero; if any of the five special members is needed, decide all five.
+- Use ref-qualifiers where a temporary's contents can be taken instead of copied.
+
+
 ## Still to cover
 
-- Why move operations should usually be `noexcept`.
 - Copy elision beyond return expressions.
-- Rule of Five and Rule of Zero.
-- Perfect forwarding and `std::forward`.
