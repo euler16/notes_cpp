@@ -206,7 +206,7 @@ f("McCoy");                  // error: copy-initialization cannot
 f(demo_str("McCoy"));        // OK: direct-initialization
 ```
 
-Direct-initialization may invoke an `explicit` constructor; copy-initialization may not.
+Direct-initialization may invoke an `explicit` constructor; copy-initialization may not. Basically `explicit` targets copy-initialisation. 
 
 ## Default-initialization
 
