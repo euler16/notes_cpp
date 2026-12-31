@@ -1,5 +1,36 @@
 # Move semantics
 
+Source: [Back to Basics: C++ Move Semantics - Andreas Fertig - CppCon 2022](https://youtu.be/knEaMpytRMA)
+
+## Move or duplicate
+
+Copying a resource means making a second one. Moving it means handing over the existing one.
+
+Here `dst` and `src` point to the owning `char*` members of two objects. Copy allocates a new buffer and duplicates the contents:
+
+```cpp
+void Copy(char** dst, char** src, size_t size)
+{
+    *dst = new char[size];
+    memcpy(*dst, *src, size);
+}
+```
+
+Move transfers the existing buffer and hollows out the source:
+
+```cpp
+void Move(char** dst, char** src)
+{
+    *dst = *src;
+    *src = nullptr;
+}
+```
+
+- Copy: new allocation, contents duplicated, both objects own separate buffers.
+- Move: no allocation, no contents copied. Destination takes the pointer; source is left as `nullptr`.
+- The `*src = nullptr` line is the hollowing out. Without it, both objects would own the same buffer and both destructors would delete it.
+- Like moving house: copy buys new furniture for the new house; move carries the same sofa across and leaves the old house empty.
+
 Source: [Move Semantics in C++ - The Cherno](https://www.youtube.com/watch?v=ehMg6zvXuMY)
 
 Move semantics: transfer resources from one object to another instead of copying them.
