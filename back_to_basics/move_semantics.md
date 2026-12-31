@@ -981,6 +981,50 @@ void fun(std::vector<int>&& by_rvalue_ref); // temporary: contents may be taken
 
 Now `fun(v)` selects `&`, `fun(cv)` selects `const&`, and `fun({3, 5, 6})` selects `&&`. Nothing else changed. The `&&` parameter must be modifiable — not `const` — because taking the contents means modifying the source: hollowing it out. A `const T&&` parameter cannot be moved from and is nearly useless.
 
+### Triggering the rvalue overload
+
+The three overloads side by side, each printing which one was selected:
+
+```cpp
+void Fun(std::vector<int>& byRef)
+{
+    std::cout << "byRef\n";
+}
+
+void Fun(const std::vector<int>& byConstRef)
+{
+    std::cout << "byConstRef\n";
+}
+
+void Fun(std::vector<int>&& byRvalueRef)
+{
+    std::cout << "byMoveRef\n";
+}
+```
+
+A named vector is an lvalue, so it does not select the rvalue overload by itself. Casting it to an rvalue reference surrenders it:
+
+```cpp
+void Use()
+{
+    std::vector v{2, 3, 4};
+
+    Fun(static_cast<std::vector<int>&&>(v));
+}
+```
+
+Output:
+
+```text
+byMoveRef
+```
+
+- `Fun(v)` selects `byRef`: named, modifiable object.
+- `Fun(cv)` for a `const` vector selects `byConstRef`: named, read-only object.
+- `Fun(std::vector<int>{2, 3, 4})` selects `byMoveRef`: temporary, contents may be taken.
+- `Fun(static_cast<std::vector<int>&&>(v))` selects `byMoveRef`: named object explicitly surrendered. This cast is what `std::move(v)` spells.
+- The cast itself moves nothing and hollows out nothing. It only makes overload resolution select the `&&` overload; what that function then does with the contents is up to its body.
+
 The same overload pattern, applied to constructors and assignment operators, is all move semantics is:
 
 - copy constructor `T(const T&)` vs move constructor `T(T&&)`;
